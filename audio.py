@@ -29,7 +29,7 @@ class Audio:
             self.musica = self._musica()
             self.canal_musica = self.musica.play(loops=-1)  # toca em loop
             if self.canal_musica:
-                self.canal_musica.set_volume(0.35)
+                self.canal_musica.set_volume(0.7)
         except Exception:  # sem áudio disponível
             self.sons = {}
             self.canal_musica = None
@@ -75,7 +75,7 @@ class Audio:
     def _amostras_para_som(self, amostras):
         dados = array.array("h")
         for a in amostras:
-            valor = int(max(-1.0, min(1.0, a)) * 12000)
+            valor = int(max(-1.0, min(1.0, a)) * 22000)
             for _ in range(self.canais):
                 dados.append(valor)
         return pygame.mixer.Sound(buffer=dados.tobytes())
