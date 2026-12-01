@@ -62,7 +62,9 @@ class Audio:
 
     def tocar(self, nome):
         if self.ligado and nome in self.sons:
-            self.sons[nome].play()
-
+            try:
+                self.sons[nome].play()
+            except Exception:
+                pass
     def alternar(self):
         self.ligado = not self.ligado

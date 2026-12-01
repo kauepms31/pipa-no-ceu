@@ -63,18 +63,14 @@ criado sozinho na primeira partida.
 
 ### Versão para navegador (extra)
 
-O laço principal é assíncrono, então o mesmo código roda no navegador com o
-[pygbag](https://pypi.org/project/pygbag/), que converte jogos pygame para WebAssembly:
+Para jogar sem instalar nada (no notebook do professor, no celular ou no
+projetor), fizemos também uma versão web do mesmo jogo, em HTML5 Canvas e
+JavaScript, sem bibliotecas. Ela fica em `web/index.html` (um arquivo só) e tem
+as mesmas regras, fases e pontuação da versão em Python. Além do teclado, dá
+para controlar a pipa clicando e arrastando com o mouse ou com o dedo.
 
-```bash
-pip install pygbag
-pygbag pipa_no_ceu            # testar em http://localhost:8000
-pygbag --build pipa_no_ceu    # gera o site em pipa_no_ceu/build/web
-```
-
-A pasta `build/web` pode ser publicada na Vercel, no GitHub Pages ou no itch.io.
-No navegador é preciso clicar na tela uma vez para o jogo começar (o navegador
-exige isso para liberar o som), e o ranking não fica salvo.
+Para abrir, basta dar dois cliques em `web/index.html`, ou acessar o link
+publicado na Vercel.
 
 ## 4. Controles
 
@@ -164,8 +160,9 @@ O jogo não usa nenhuma imagem nem som de terceiros.
 - **Linguagem:** Python 3
 - **Biblioteca:** [pygame-ce](https://pyga.me/)
 - **Bibliotecas padrão usadas:** `json` e `datetime` (ranking), `math` e
-  `random` (movimento e sorteios), `array` (sons), `asyncio` (laço compatível
-  com navegador)
+  `random` (movimento e sorteios), `array` (sons), `asyncio` (laço principal)
+- **Versão web (extra):** HTML5 Canvas + JavaScript, sem bibliotecas, com a
+  mesma lógica da versão em Python
 
 Detalhes técnicos:
 
@@ -195,6 +192,8 @@ pipa_no_ceu/
 ├── audio.py         efeitos sonoros gerados por código
 ├── ranking.py       salvar e carregar o ranking (JSON)
 ├── utilitarios.py   geometria de colisão, curva de Bézier e texto
+├── web/
+│   └── index.html   versão para navegador e celular
 └── docs/
     ├── diagramas.md diagramas UML (classes, estados, casos de uso e sequência)
     └── capturas/    imagens do jogo

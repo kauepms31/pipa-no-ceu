@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Pipa no Céu</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; max-width: 100vw; max-height: 100vh; aspect-ratio: 960 / 540;
+           width: 100vw; height: auto; touch-action: none; }
+  @media (min-aspect-ratio: 960/540) { canvas { width: auto; height: 100vh; } }
+</style>
+</head>
+<body>
+<canvas id="tela" width="960" height="540"></canvas>
+<script>
+/*
+ * Pipa no Céu - versão web (HTML5 Canvas + JavaScript).
+ * É a mesma lógica da versão em Python/pygame-ce (config.py, entidades.py,
+ * cenario.py e jogo.py), traduzida para rodar no navegador sem instalar nada.
+ * Controles extras: clicar/arrastar com o mouse ou o dedo leva a pipa até o ponto.
+ */
+"use strict";
+
+// =================================================================== config
+const LARGURA = 960, ALTURA = 540;
+const ANCORA = [128, ALTURA - 122];
+const LIMITE_TOPO = 40, LIMITE_CHAO = ALTURA - 175;
+const LIMITE_ESQUERDA = ANCORA[0] + 70, LIMITE_DIREITA = LARGURA - 30;
+const VIDAS_INICIAIS = 3, VIDAS_MAX = 5, INVENCIVEL_SEG = 2.5;
+const PONTOS_APARAR_PIPA = 50, PONTOS_APARAR_LINHA = 75;
+const PONTOS_POR_SEGUNDO_BASE = 10, PONTOS_POR_SEGUNDO_ALTO = 40;
+const BONUS_POR_VIDA = 100, BONUS_POR_APARADA_EXTRA = 30;
+const TAMANHO_RANKING = 5;
+
+const BRANCO = [255, 255, 255], PRETO = [20, 20, 24], CINZA = [120, 120, 130];
+const AMARELO = [255, 210, 60], VERMELHO = [220, 50, 50], VERDE = [70, 190, 90];
+const LARANJA = [245, 140, 40];
+const CORES_PIPAS = [
+  [[230, 50, 60], [250, 220, 60]], [[40, 120, 220], [255, 255, 255]],
+  [[40, 170, 80], [250, 220, 60]], [[150, 60, 190], [255, 140, 200]],
+  [[250, 130, 30], [30, 30, 30]],
+];
+
+const FASES = [
+  { nome: "Domingo na Laje", tempo: 60, meta: 4, velocidade: 110,
+    urubu: 3.5, torre: 7.0, cerol: 0, voada: 4.0, carretel: 0, rajada: 0,
+    chuva: false, peso: 1.0, ceu: [[95, 170, 240], [205, 235, 255]], cidade: [150, 125, 115],
+    historia: [
+      "Tico tem 13 anos e mora numa casa com laje no alto do morro.",
+      "Todo domingo ele sobe na laje com a pipa que ele mesmo fez: papel de seda, vareta de bambu e muita rabiola.",
+      "Este ano vai ter o Festival de Pipas do Bairro. Quem aparar mais pipas leva o Carretel de Ouro e o respeito da quebrada.",
+      "FASE 1 - DOMINGO NA LAJE\nApare 4 pipas voadas.\nCuidado com os urubus e com os fios dos postes!",
+    ] },
+  { nome: "Férias de Julho", tempo: 70, meta: 7, velocidade: 135,
+    urubu: 3.6, torre: 6.5, cerol: 7.0, voada: 3.5, carretel: 22.0, rajada: 9.0,
+    chuva: false, peso: 1.0, ceu: [[60, 140, 225], [190, 225, 250]], cidade: [140, 115, 110],
+    historia: [
+      "Chegaram as férias de julho e o céu do bairro ficou lotado.",
+      "Apareceram o Zé Cerol e a turma dele, com linha cortante. Cerol é crime e machuca gente de verdade. Aqui no jogo, é coisa de vilão.",
+      "Se a pipa deles encostar na sua linha ou na sua pipa, você perde a pipa. Dica: passe por BAIXO da pipa deles!",
+      "FASE 2 - FÉRIAS DE JULHO\nApare 7 pipas voadas.\nAtenção às rajadas de vento. Carretéis dão uma pipa extra.",
+    ] },
+  { nome: "Festival do Bairro", tempo: 80, meta: 10, velocidade: 160,
+    urubu: 3.2, torre: 6.0, cerol: 6.5, voada: 3.0, carretel: 18.0, rajada: 7.0,
+    chuva: true, peso: 0.8, ceu: [[70, 70, 120], [240, 150, 110]], cidade: [95, 80, 90],
+    historia: [
+      "Dia do Festival. Fim de tarde e nuvem carregada no horizonte.",
+      "A chuva deixa a pipa pesada e mais difícil de controlar.",
+      "FASE 3 - FESTIVAL DO BAIRRO\nApare 10 pipas voadas e mostre quem manda no céu!",
+    ] },
+];
+const FINAL_HISTORIA = [
+  "O céu escureceu, a chuva passou e o placar do Festival saiu.",
+  "Tico aparou mais pipas que todo mundo, sem usar cerol nenhum.",
+  "O Carretel de Ouro agora fica pendurado na parede do quarto dele.",
+];
+
+// =================================================================== utilitários
+const TAU = Math.PI * 2;
+const limitar = (v, a, b) => Math.max(a, Math.min(b, v));
+const aleatorio = (a, b) => a + Math.random() * (b - a);
+const inteiro = (a, b) => Math.floor(aleatorio(a, b + 1));
+const escolher = (lista) => lista[Math.floor(Math.random() * lista.length)];
+const rgb = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+const misturarCor = (c1, c2, t) => c1.map((v, i) => Math.round(v + (c2[i] - v) * t));
+
+function distanciaPontoSegmento(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+  if (l2 === 0) return Math.hypot(px - ax, py - ay);
+  const t = limitar(((px - ax) * dx + (py - ay) * dy) / l2, 0, 1);
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+function circuloTocaPolilinha(cx, cy, r, pts) {
+  for (let i = 0; i < pts.length - 1; i++)
+    if (distanciaPontoSegmento(cx, cy, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]) < r) return true;
+  return false;
+}
+const circulosColidem = (x1, y1, r1, x2, y2, r2) => Math.hypot(x1 - x2, y1 - y2) < r1 + r2;
+function curvaBezier(p0, p1, p2, n = 16) {
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, u = 1 - t;
+    pts.push([u * u * p0[0] + 2 * u * t * p1[0] + t * t * p2[0],
+              u * u * p0[1] + 2 * u * t * p1[1] + t * t * p2[1]]);
+  }
+  return pts;
+}
+function girarPonto(x, y, graus) {
+  const a = graus * Math.PI / 180;
+  return [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
+}
+
+// =================================================================== desenho básico
+const canvas = document.getElementById("tela");
+const ctx = canvas.getContext("2d");
+
+function linha(cor, a, b, w = 1) {
+  ctx.strokeStyle = rgb(cor); ctx.lineWidth = w;
+  ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+}
+function linhas(cor, pts, w = 1) {
+  ctx.strokeStyle = rgb(cor); ctx.lineWidth = w; ctx.lineJoin = "round";
+  ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.stroke();
+}
+function poligono(cor, pts, w = 0) {
+  ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.closePath();
+  if (w) { ctx.strokeStyle = rgb(cor); ctx.lineWidth = w; ctx.stroke(); }
+  else { ctx.fillStyle = rgb(cor); ctx.fill(); }
+}
+function circulo(cor, x, y, r, w = 0) {
+  ctx.beginPath(); ctx.arc(x, y, r, 0, TAU);
+  if (w) { ctx.strokeStyle = rgb(cor); ctx.lineWidth = w; ctx.stroke(); }
+  else { ctx.fillStyle = rgb(cor); ctx.fill(); }
+}
+function retangulo(cor, x, y, w, h, raio = 0) {
+  ctx.fillStyle = rgb(cor);
+  if (raio && ctx.roundRect) { ctx.beginPath(); ctx.roundRect(x, y, w, h, raio); ctx.fill(); }
+  else ctx.fillRect(x, y, w, h);
+}
+// tamanho "estilo pygame": a fonte padrão do pygame com tamanho N tem ~0,7N px de altura de letra
+function escrever(texto, tamanho, cor, x, y, alinhamento = "center") {
+  ctx.font = `bold ${Math.round(tamanho * 0.68)}px "Trebuchet MS", Verdana, sans-serif`;
+  ctx.textAlign = alinhamento; ctx.textBaseline = alinhamento === "center" ? "middle" : "top";
+  ctx.fillStyle = "rgba(0,0,0,1)"; ctx.fillText(texto, x + 2, y + 2);
+  ctx.fillStyle = rgb(cor); ctx.fillText(texto, x, y);
+}
+function quebrarTexto(texto, tamanho, larguraMax) {
+  ctx.font = `bold ${Math.round(tamanho * 0.68)}px "Trebuchet MS", Verdana, sans-serif`;
+  const saida = [];
+  for (const par of texto.split("\n")) {
+    let atual = "";
+    for (const palavra of par.split(" ")) {
+      const teste = (atual + " " + palavra).trim();
+      if (ctx.measureText(teste).width <= larguraMax) atual = teste;
+      else { if (atual) saida.push(atual); atual = palavra; }
+    }
+    saida.push(atual);
+  }
+  return saida;
+}
+
+function desenharPipa(x, y, cor1, cor2, angulo = 0, escala = 1) {
+  const p = (px, py) => { const r = girarPonto(px * escala, py * escala, angulo); return [x + r[0], y + r[1]]; };
+  const topo = p(0, -20), dir = p(16, -4), baixo = p(0, 22), esq = p(-16, -4);
+  poligono(cor1, [topo, baixo, esq]);
+  poligono(cor2, [topo, dir, baixo]);
+  poligono(PRETO, [topo, dir, baixo, esq], 1);
+  linha([110, 80, 50], topo, baixo, 1);
+  linha([110, 80, 50], esq, dir, 1);
+}
+function desenharRabiola(pts, cor) {
+  if (pts.length < 2) return;
+  linhas([60, 60, 60], pts, 1);
+  let i = 0;
+  for (let k = 2; k < pts.length; k += 3, i++) {
+    const [rx, ry] = pts[k];
+    poligono(i % 2 === 0 ? cor : AMARELO, [[rx - 5, ry - 3], [rx + 5, ry + 3], [rx + 5, ry - 3], [rx - 5, ry + 3]]);
+  }
+}
+function atualizarRabiola(pts, ix, iy, vento, espacamento = 7) {
+  pts[0] = [ix, iy];
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = pts[i - 1];
+    let [bx, by] = pts[i];
+    by += 1.2; bx -= 0.4 + vento * 0.3;
+    const dx = bx - ax, dy = by - ay, d = Math.hypot(dx, dy) || 1;
+    pts[i] = [ax + dx / d * espacamento, ay + dy / d * espacamento];
+  }
+}
+const rabiolaNova = (x, y, n) => Array.from({ length: n }, () => [x, y]);
+
+// =================================================================== entidades
+class PipaJogador {
+  constructor() { this.cor1 = [230, 50, 60]; this.cor2 = [250, 220, 60]; this.RAIO = 16; this.reiniciar(); }
+  reiniciar() {
+    this.x = 360; this.y = 200; this.vx = 0; this.vy = 0; this.angulo = 0; this.invencivel = 0;
+    this.rabiola = rabiolaNova(this.x, this.y + 20, 16);
+  }
+  atualizar(dt, ex, ey, vento, peso) {
+    const acel = 950 * peso;
+    this.vx += (ex * acel + vento * 70) * dt;
+    this.vy += (ey * acel + 45 / peso) * dt;
+    const atrito = 2.6;
+    this.vx -= this.vx * atrito * dt; this.vy -= this.vy * atrito * dt;
+    this.x += this.vx * dt; this.y += this.vy * dt;
+    if (this.x < LIMITE_ESQUERDA || this.x > LIMITE_DIREITA) { this.x = limitar(this.x, LIMITE_ESQUERDA, LIMITE_DIREITA); this.vx = 0; }
+    if (this.y < LIMITE_TOPO || this.y > LIMITE_CHAO) { this.y = limitar(this.y, LIMITE_TOPO, LIMITE_CHAO); this.vy = 0; }
+    this.angulo = limitar(this.vx * 0.06, -25, 25);
+    atualizarRabiola(this.rabiola, this.x, this.y + 20, vento);
+    this.invencivel = Math.max(0, this.invencivel - dt);
+  }
+  alturaNormalizada() { return 1 - (this.y - LIMITE_TOPO) / (LIMITE_CHAO - LIMITE_TOPO); }
+  pontosLinha() {
+    const mx = (ANCORA[0] + this.x) / 2, my = (ANCORA[1] + this.y) / 2;
+    const d = Math.hypot(this.x - ANCORA[0], this.y - ANCORA[1]);
+    return curvaBezier(ANCORA, [mx + 20, my + d * 0.18], [this.x, this.y + 4], 18);
+  }
+  desenhar(tempo) {
+    const piscando = this.invencivel > 0 && Math.floor(tempo * 12) % 2 === 0;
+    linhas([235, 235, 235], this.pontosLinha(), 1);
+    if (piscando) return;
+    desenharRabiola(this.rabiola, this.cor1);
+    desenharPipa(this.x, this.y, this.cor1, this.cor2, this.angulo);
+  }
+}
+
+class Entidade {
+  constructor(x, y) { this.x = x; this.y = y; this.vivo = true; }
+  andar(dt, vel) { this.x -= vel * dt; if (this.x < -320 || this.y > ALTURA + 60) this.vivo = false; }
+}
+
+class TorreFios extends Entidade {
+  constructor() { super(LARGURA + 40, inteiro(240, LIMITE_CHAO - 10)); this.DIST = 250; this.tipo = "torre"; }
+  atualizar(dt, vel) { this.andar(dt, vel); }
+  fios() {
+    return [0, 12, 24].map(d => curvaBezier([this.x, this.y + d],
+      [this.x + this.DIST / 2, this.y + d + 30], [this.x + this.DIST, this.y + d], 10));
+  }
+  postes() {
+    return [[[this.x, this.y - 10], [this.x, ALTURA]],
+            [[this.x + this.DIST, this.y - 10], [this.x + this.DIST, ALTURA]]];
+  }
+  colideComPipa(p) {
+    for (const l of this.fios().concat(this.postes()))
+      if (circuloTocaPolilinha(p.x, p.y, p.RAIO - 3, l)) return true;
+    return false;
+  }
+  desenhar() {
+    for (const poste of this.postes()) {
+      linha([90, 80, 75], poste[0], poste[1], 6);
+      const x = poste[0][0];
+      linha([90, 80, 75], [x - 16, this.y - 4], [x + 16, this.y - 4], 4);
+    }
+    for (const f of this.fios()) linhas([30, 30, 30], f, 2);
+  }
+}
+
+class Urubu extends Entidade {
+  constructor() {
+    super(LARGURA + 40, inteiro(60, LIMITE_CHAO - 30));
+    this.RAIO = 14; this.baseY = this.y; this.fase = aleatorio(0, TAU); this.extra = inteiro(30, 90); this.tipo = "urubu";
+  }
+  atualizar(dt, vel, tempo) { this.andar(dt, vel + this.extra); this.y = this.baseY + Math.sin(tempo * 2 + this.fase) * 28; }
+  colideComPipa(p) { return circulosColidem(this.x, this.y, this.RAIO, p.x, p.y, p.RAIO - 2); }
+  desenhar(tempo) {
+    const b = Math.sin(tempo * 12 + this.fase) * 9;
+    linhas(PRETO, [[this.x - 20, this.y - b], [this.x - 8, this.y - 3], [this.x, this.y],
+                   [this.x + 8, this.y - 3], [this.x + 20, this.y - b]], 4);
+    circulo([200, 120, 110], this.x - 4, this.y - 2, 3);
+  }
+}
+
+class PipaCerol extends Entidade {
+  constructor() {
+    super(LARGURA + 60, inteiro(70, LIMITE_CHAO - 60));
+    this.RAIO = 17; this.baseY = this.y; this.fase = aleatorio(0, TAU);
+    this.rabiola = rabiolaNova(this.x, this.y + 20, 10); this.tipo = "cerol";
+  }
+  ancora() { return [this.x + 280, ALTURA + 30]; }
+  atualizar(dt, vel, tempo) {
+    this.andar(dt, vel * 0.75);
+    this.y = this.baseY + Math.sin(tempo * 1.6 + this.fase) * 40;
+    atualizarRabiola(this.rabiola, this.x, this.y + 20, 0);
+  }
+  colideComPipa(p) { return circulosColidem(this.x, this.y, this.RAIO, p.x, p.y, p.RAIO - 2); }
+  // só o trecho de cima da linha (perto da pipa) pode ser cortado
+  cortaLinha(pts) { return circuloTocaPolilinha(this.x, this.y, this.RAIO - 4, pts.slice(-6)); }
+  desenhar(tempo) {
+    const brilho = Math.floor(tempo * 8) % 2 ? [255, 120, 120] : [200, 60, 60];
+    linha(brilho, [this.x, this.y + 4], this.ancora(), 1);
+    desenharRabiola(this.rabiola, PRETO);
+    desenharPipa(this.x, this.y, PRETO, VERMELHO, Math.sin(tempo * 3 + this.fase) * 12);
+    circulo([240, 240, 240], this.x, this.y - 2, 4);
+  }
+}
+
+class PipaVoada extends Entidade {
+  constructor() {
+    super(inteiro(420, LARGURA + 80), -30);
+    this.RAIO = 14; [this.cor1, this.cor2] = escolher(CORES_PIPAS);
+    this.fase = aleatorio(0, TAU); this.queda = aleatorio(38, 60);
+    this.rabiola = rabiolaNova(this.x, this.y + 18, 8); this.tipo = "voada";
+  }
+  atualizar(dt, vel, tempo) {
+    this.andar(dt, vel * 0.55);
+    this.y += this.queda * dt;
+    this.x += Math.sin(tempo * 2 + this.fase) * 30 * dt;
+    atualizarRabiola(this.rabiola, this.x, this.y + 18, 0, 6);
+  }
+  tocouPipa(p) { return circulosColidem(this.x, this.y, this.RAIO, p.x, p.y, p.RAIO + 4); }
+  tocouLinha(pts) { return circuloTocaPolilinha(this.x, this.y, this.RAIO - 2, pts); }
+  desenhar(tempo) {
+    desenharRabiola(this.rabiola, this.cor1);
+    desenharPipa(this.x, this.y, this.cor1, this.cor2, Math.sin(tempo * 4 + this.fase) * 35, 0.85);
+  }
+}
+
+class Carretel extends Entidade {
+  constructor() { super(LARGURA + 30, inteiro(70, LIMITE_CHAO - 20)); this.RAIO = 13; this.baseY = this.y; this.tipo = "carretel"; }
+  atualizar(dt, vel, tempo) { this.andar(dt, vel * 0.8); this.y = this.baseY + Math.sin(tempo * 3) * 10; }
+  tocouPipa(p) { return circulosColidem(this.x, this.y, this.RAIO, p.x, p.y, p.RAIO + 4); }
+  desenhar() {
+    const x = this.x, y = this.y;
+    circulo([255, 250, 200], x, y, 17, 2);
+    retangulo([170, 110, 60], x - 11, y - 10, 22, 20, 3);
+    retangulo([245, 245, 245], x - 7, y - 6, 14, 12);
+    for (let i = -5; i < 6; i += 3) linha([180, 180, 180], [x - 7, y + i], [x + 7, y + i], 1);
+  }
+}
+
+class TextoFlutuante {
+  constructor(x, y, texto, cor) { Object.assign(this, { x, y, texto, cor }); this.vida = 1.2; this.vivo = true; }
+  atualizar(dt) { this.y -= 40 * dt; this.vida -= dt; this.vivo = this.vida > 0; }
+}
+class Particula {
+  constructor(x, y, cor) {
+    const a = aleatorio(0, TAU), f = aleatorio(60, 200);
+    Object.assign(this, { x, y, cor }); this.vx = Math.cos(a) * f; this.vy = Math.sin(a) * f;
+    this.vida = aleatorio(0.4, 0.9); this.vivo = true;
+  }
+  atualizar(dt) { this.vy += 300 * dt; this.x += this.vx * dt; this.y += this.vy * dt; this.vida -= dt; this.vivo = this.vida > 0; }
+  desenhar() { retangulo(this.cor, this.x, this.y, 4, 4); }
+}
+
+// =================================================================== cenário
+class Cenario {
+  constructor(fase) {
+    this.fase = fase;
+    this.ceu = this.criarCeu(fase.ceu[0], fase.ceu[1]);
+    this.longe = this.criarCidade(misturarCor(fase.cidade, fase.ceu[1], 0.55), 60, 140, false);
+    this.perto = this.criarCidade(fase.cidade, 80, 190, true);
+    this.dl = 0; this.dp = 0;
+    this.nuvens = Array.from({ length: 5 }, () => this.novaNuvem(inteiro(0, LARGURA)));
+    this.gotas = fase.chuva ? Array.from({ length: 140 }, () => [inteiro(0, LARGURA), inteiro(0, ALTURA)]) : [];
+  }
+  criarCeu(c1, c2) {
+    const g = ctx.createLinearGradient(0, 0, 0, ALTURA);
+    g.addColorStop(0, rgb(c1)); g.addColorStop(1, rgb(c2));
+    return g;
+  }
+  criarCidade(cor, hmin, hmax, janelas) {
+    const c = document.createElement("canvas"); c.width = LARGURA * 2; c.height = ALTURA;
+    const g = c.getContext("2d");
+    let x = 0;
+    while (x < c.width) {
+      const w = inteiro(45, 95), h = inteiro(hmin, hmax), v = inteiro(-18, 18);
+      g.fillStyle = rgb(cor.map(k => limitar(k + v, 0, 255)));
+      g.fillRect(x, ALTURA - h, w, h);
+      if (janelas) {
+        g.fillStyle = "rgb(60,55,60)";
+        for (let jy = ALTURA - h + 14; jy < ALTURA - 20; jy += 28)
+          for (let jx = x + 8; jx < x + w - 12; jx += 22)
+            if (Math.random() < 0.6) g.fillRect(jx, jy, 10, 12);
+        if (Math.random() < 0.45) { g.fillStyle = "rgb(40,110,190)"; g.fillRect(x + Math.floor(w / 2) - 9, ALTURA - h - 14, 18, 14); }
+        if (Math.random() < 0.3) {
+          g.strokeStyle = "rgb(80,70,70)"; g.lineWidth = 2;
+          for (let k = 0; k < 3; k++) { const vx = x + 6 + k * 8; g.beginPath(); g.moveTo(vx, ALTURA - h); g.lineTo(vx, ALTURA - h - 10); g.stroke(); }
+        }
+      }
+      x += w + inteiro(0, 6);
+    }
+    return c;
+  }
+  novaNuvem(x) { return { x, y: inteiro(30, 200), e: aleatorio(0.6, 1.3), vel: aleatorio(8, 20) }; }
+  atualizar(dt, vel) {
+    const L = LARGURA * 2;
+    this.dl = (this.dl + vel * 0.15 * dt) % L;
+    this.dp = (this.dp + vel * 0.35 * dt) % L;
+    for (const n of this.nuvens) {
+      n.x -= (n.vel + vel * 0.05) * dt;
+      if (n.x < -150) Object.assign(n, this.novaNuvem(LARGURA + 100));
+    }
+    for (const g of this.gotas) {
+      g[0] -= 140 * dt; g[1] += 520 * dt;
+      if (g[1] > ALTURA) { g[0] = inteiro(0, LARGURA + 100); g[1] = -10; }
+    }
+  }
+  desenharFundo() {
+    ctx.fillStyle = this.ceu; ctx.fillRect(0, 0, LARGURA, ALTURA);
+    if (!this.fase.chuva) circulo([255, 235, 150], LARGURA - 120, 90, 40);
+    for (const n of this.nuvens)
+      for (const [dx, dy, r] of [[0, 0, 26], [28, -10, 30], [58, 0, 24], [30, 8, 26]])
+        circulo([245, 245, 250], n.x + dx * n.e, n.y + dy * n.e, r * n.e);
+    for (const [cam, d] of [[this.longe, this.dl], [this.perto, this.dp]]) {
+      ctx.drawImage(cam, -d, 0); ctx.drawImage(cam, -d + LARGURA * 2, 0);
+    }
+  }
+  desenharFrente(tempo) {
+    const topo = ALTURA - 95;
+    retangulo([120, 70, 55], 0, topo + 10, 250, 95);
+    ctx.strokeStyle = "rgb(100,55,45)"; ctx.lineWidth = 1;
+    for (let y = topo + 18; y < ALTURA; y += 14) {
+      const desloc = Math.floor(y / 14) % 2 ? 0 : 14;
+      for (let x = -desloc; x < 250; x += 28) ctx.strokeRect(x + 0.5, y + 0.5, 28, 14);
+    }
+    retangulo([160, 160, 160], 0, topo, 255, 12);
+    retangulo([40, 110, 190], 20, topo - 34, 44, 34);
+    retangulo([30, 90, 160], 16, topo - 40, 52, 8);
+    this.desenharTico(100, topo, tempo);
+    for (const g of this.gotas) linha([190, 200, 230], [g[0], g[1]], [g[0] - 4, g[1] + 12], 1);
+  }
+  desenharTico(x, chao, tempo) {
+    const pele = [150, 95, 65], bal = Math.sin(tempo * 3) * 2;
+    linha([40, 60, 120], [x - 4, chao - 30], [x - 8, chao], 5);
+    linha([40, 60, 120], [x + 4, chao - 30], [x + 8, chao], 5);
+    retangulo([240, 200, 40], x - 10, chao - 62, 20, 34, 4);
+    linha(pele, [x + 6, chao - 56], ANCORA, 5);
+    linha(pele, [x - 6, chao - 56], [x - 16, chao - 38 + bal], 5);
+    circulo(pele, x, chao - 74, 11);
+    retangulo([200, 40, 40], x - 11, chao - 87, 22, 7);
+    retangulo([200, 40, 40], x + 4, chao - 82, 14, 4);
+    circulo([170, 110, 60], ANCORA[0], ANCORA[1], 6);
+  }
+}
+
+// =================================================================== áudio (Web Audio)
+const Audio = {
+  ligado: true, ctx: null,
+  iniciar() {
+    if (this.ctx) { if (this.ctx.state === "suspended") this.ctx.resume(); return; }
+    try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { this.ctx = null; }
+  },
+  tons(freqs, dur, tipo = "sine") {
+    const a = this.ctx; let t = a.currentTime;
+    for (const f of freqs) {
+      const o = a.createOscillator(), g = a.createGain();
+      o.type = tipo; o.frequency.value = f;
+      g.gain.setValueAtTime(0.15, t); g.gain.linearRampToValueAtTime(0.0001, t + dur);
+      o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur); t += dur;
+    }
+  },
+  ruido(dur) {
+    const a = this.ctx, n = Math.floor(a.sampleRate * dur), buf = a.createBuffer(1, n, a.sampleRate), d = buf.getChannelData(0);
+    let ant = 0;
+    for (let i = 0; i < n; i++) { ant = ant * 0.95 + (Math.random() * 2 - 1) * 0.05; d[i] = ant * Math.sin(Math.PI * i / n) * 2.5; }
+    const s = a.createBufferSource(); s.buffer = buf; s.connect(a.destination); s.start();
+  },
+  tocar(nome) {
+    if (!this.ligado || !this.ctx) return;
+    try {
+      ({ aparar: () => this.tons([660, 880, 1100], 0.07),
+         carretel: () => this.tons([520, 660, 780, 1040], 0.08),
+         perdeu: () => this.tons([400, 300, 200], 0.12, "square"),
+         vento: () => this.ruido(0.6),
+         fase: () => this.tons([523, 659, 784, 1046], 0.12),
+         menu: () => this.tons([700], 0.04) })[nome]();
+    } catch (e) { /* sem som */ }
+  },
+};
+
+// =================================================================== ranking (localStorage)
+const Ranking = {
+  carregar() { try { return JSON.parse(localStorage.getItem("pipa_ranking") || "[]"); } catch (e) { return []; } },
+  registrar(pontos, fase, venceu) {
+    const lista = this.carregar();
+    const d = new Date(), dois = n => String(n).padStart(2, "0");
+    const entrada = { pontos: Math.floor(pontos), fase, venceu,
+      data: `${dois(d.getDate())}/${dois(d.getMonth() + 1)}/${d.getFullYear()} ${dois(d.getHours())}:${dois(d.getMinutes())}` };
+    lista.push(entrada); lista.sort((a, b) => b.pontos - a.pontos);
+    const top = lista.slice(0, TAMANHO_RANKING);
+    try { localStorage.setItem("pipa_ranking", JSON.stringify(top)); } catch (e) {}
+    const i = top.indexOf(entrada); return i >= 0 ? i + 1 : null;
+  },
+};
+
+// =================================================================== jogo
+const OPCOES_MENU = ["Jogar", "Como jogar", "Ranking"];
+const TIPOS_SPAWN = { torre: [TorreFios, true], urubu: [Urubu, true], cerol: [PipaCerol, true],
+                      voada: [PipaVoada, false], carretel: [Carretel, false] };
+const COMO_JOGAR = [
+  "SETAS ou W A S D (ou arraste o mouse/dedo): mexer a pipa",
+  "Apare pipas voadas com a PIPA (+50) ou com a LINHA (+75)",
+  "Voar mais alto dá mais pontos por segundo, mas tem mais urubu",
+  "Perde uma pipa quem encosta em fio, urubu ou pipa com cerol",
+  "Cerol encostando na sua linha, perto da pipa, também corta. Passe por baixo!",
+  "Carretel de linha = uma pipa extra",
+  "Passa de fase quem chega ao fim do tempo e bate a meta de pipas aparadas",
+  "P ou ESC: pausar      M: ligar/desligar o som",
+];
+
+const jogo = {
+  estado: "menu", opcao: 0, tempo: 0, indice: 0, pontos: 0, vidas: VIDAS_INICIAIS,
+  cenario: new Cenario(FASES[0]), pipa: new PipaJogador(),
+  paginas: [], pagina: 0, depois: null, mensagemFim: "", posicao: null, bonus: 0,
+  teclas: {}, alvo: null,
+
+  limpar() {
+    this.obstaculos = []; this.coletaveis = []; this.particulas = []; this.textos = [];
+    this.aparadas = 0; this.restante = 0; this.vento = 0; this.rajadaTempo = 0; this.rajadaDir = 0;
+    this.aviso = ""; this.avisoTempo = 0; this.timers = {};
+  },
+  novoJogo() { this.indice = 0; this.pontos = 0; this.vidas = VIDAS_INICIAIS; this.historia(FASES[0].historia, () => this.iniciarFase()); },
+  historia(paginas, depois) { this.paginas = paginas; this.pagina = 0; this.depois = depois; this.estado = "historia"; },
+  iniciarFase() {
+    const f = FASES[this.indice];
+    this.cenario = new Cenario(f); this.pipa.reiniciar(); this.limpar();
+    this.restante = f.tempo;
+    for (const t in TIPOS_SPAWN) if (f[t] > 0) this.timers[t] = aleatorio(1.5, 3.0);
+    if (f.rajada > 0) this.timers.rajada = f.rajada;
+    this.pontosInicio = this.pontos; this.vidasInicio = this.vidas;
+    this.avisar(f.nome.toUpperCase()); this.estado = "jogando";
+  },
+  concluirFase() {
+    const f = FASES[this.indice], extra = Math.max(0, this.aparadas - f.meta);
+    this.bonus = this.vidas * BONUS_POR_VIDA + extra * BONUS_POR_APARADA_EXTRA;
+    this.pontos += this.bonus; this.vidas = Math.min(VIDAS_MAX, this.vidas + 1);
+    Audio.tocar("fase"); this.estado = "fase_ok";
+  },
+  proximaFase() {
+    if (this.indice + 1 >= FASES.length) this.historia(FINAL_HISTORIA, () => this.vencer());
+    else { this.indice++; this.historia(FASES[this.indice].historia, () => this.iniciarFase()); }
+  },
+  vencer() { this.posicao = Ranking.registrar(this.pontos, FASES.length, true); this.estado = "vitoria"; },
+  fimDeJogo(motivo) {
+    this.mensagemFim = motivo; this.posicao = Ranking.registrar(this.pontos, this.indice + 1, false);
+    Audio.tocar("perdeu"); this.estado = "game_over";
+  },
+  tentarDeNovo() { this.pontos = this.pontosInicio; this.vidas = Math.max(VIDAS_INICIAIS, this.vidasInicio); this.iniciarFase(); },
+  avisar(t, d = 2) { this.aviso = t; this.avisoTempo = d; },
+
+  // --------------------------------------------------------------- entrada
+  tecla(k) {
+    const conf = k === "Enter" || k === " ";
+    if (k === "m" || k === "M") { Audio.ligado = !Audio.ligado; return; }
+    switch (this.estado) {
+      case "menu":
+        if (k === "ArrowUp" || k === "w") { this.opcao = (this.opcao + OPCOES_MENU.length - 1) % OPCOES_MENU.length; Audio.tocar("menu"); }
+        else if (k === "ArrowDown" || k === "s") { this.opcao = (this.opcao + 1) % OPCOES_MENU.length; Audio.tocar("menu"); }
+        else if (conf) this.escolherMenu();
+        break;
+      case "como_jogar": case "ranking": if (conf || k === "Escape") this.estado = "menu"; break;
+      case "historia":
+        if (conf) { this.pagina++; if (this.pagina >= this.paginas.length) this.depois(); }
+        else if (k === "Escape") this.depois();
+        break;
+      case "jogando": if (k === "p" || k === "P" || k === "Escape") this.estado = "pausa"; break;
+      case "pausa":
+        if (k === "p" || k === "P" || k === "Escape" || conf) this.estado = "jogando";
+        else if (k === "q" || k === "Q") this.estado = "menu";
+        break;
+      case "fase_ok": if (conf) this.proximaFase(); break;
+      case "game_over": if (conf) this.tentarDeNovo(); else if (k === "Escape") this.estado = "menu"; break;
+      case "vitoria": if (conf || k === "Escape") this.estado = "menu"; break;
+    }
+  },
+  escolherMenu() {
+    const e = OPCOES_MENU[this.opcao];
+    if (e === "Jogar") this.novoJogo(); else if (e === "Como jogar") this.estado = "como_jogar"; else this.estado = "ranking";
+  },
+  // toque/clique fora da partida funciona como Enter; no menu, escolhe a opção clicada
+  clique(x, y) {
+    if (this.estado === "menu") {
+      for (let i = 0; i < OPCOES_MENU.length; i++)
+        if (Math.abs(y - (260 + i * 52)) < 24 && Math.abs(x - (LARGURA / 2 + 60)) < 160) { this.opcao = i; this.escolherMenu(); return; }
+      return;
+    }
+    if (this.estado !== "jogando") this.tecla("Enter");
+  },
+  controles() {
+    const t = this.teclas;
+    let x = (t.ArrowRight || t.d ? 1 : 0) - (t.ArrowLeft || t.a ? 1 : 0);
+    let y = (t.ArrowDown || t.s ? 1 : 0) - (t.ArrowUp || t.w ? 1 : 0);
+    if (this.alvo && !x && !y) {
+      x = limitar((this.alvo[0] - this.pipa.x) / 40, -1, 1);
+      y = limitar((this.alvo[1] - this.pipa.y) / 40, -1, 1);
+    }
+    return [x, y];
+  },
+
+  // --------------------------------------------------------------- atualização
+  atualizar(dt) {
+    this.tempo += dt;
+    if (this.estado === "jogando") this.atualizarJogando(dt);
+    else if (["menu", "como_jogar", "ranking"].includes(this.estado)) this.cenario.atualizar(dt, 40);
+  },
+  atualizarJogando(dt) {
+    const f = FASES[this.indice], vel = f.velocidade, [ex, ey] = this.controles();
+    // vento
+    if ("rajada" in this.timers) {
+      this.timers.rajada -= dt;
+      if (this.timers.rajada <= 0) {
+        this.timers.rajada = f.rajada * aleatorio(0.7, 1.3);
+        this.rajadaDir = escolher([-1, 1]); this.rajadaTempo = 2.5;
+        this.avisar("RAJADA DE VENTO!", 1.5); Audio.tocar("vento");
+      }
+    }
+    if (this.rajadaTempo > 0) { this.rajadaTempo -= dt; this.vento = this.rajadaDir * 3.5; }
+    else this.vento = Math.sin(this.tempo * 0.5) * 0.4;
+
+    this.pipa.atualizar(dt, ex, ey, this.vento, f.peso);
+    this.cenario.atualizar(dt, vel);
+    for (const tipo in TIPOS_SPAWN) {
+      if (!(tipo in this.timers)) continue;
+      this.timers[tipo] -= dt;
+      if (this.timers[tipo] <= 0) {
+        this.timers[tipo] = f[tipo] * aleatorio(0.6, 1.4);
+        const [Classe, obst] = TIPOS_SPAWN[tipo];
+        (obst ? this.obstaculos : this.coletaveis).push(new Classe());
+      }
+    }
+    for (const e of this.obstaculos.concat(this.coletaveis)) e.atualizar(dt, vel, this.tempo);
+    for (const e of this.particulas.concat(this.textos)) e.atualizar(dt);
+
+    this.colisoes();
+
+    this.pontos += dt * (PONTOS_POR_SEGUNDO_BASE + PONTOS_POR_SEGUNDO_ALTO * this.pipa.alturaNormalizada());
+    this.restante -= dt;
+    this.avisoTempo = Math.max(0, this.avisoTempo - dt);
+    for (const k of ["obstaculos", "coletaveis", "particulas", "textos"]) this[k] = this[k].filter(e => e.vivo);
+
+    if (this.vidas <= 0) this.fimDeJogo("Ficou sem pipas!");
+    else if (this.restante <= 0) {
+      this.restante = 0;
+      if (this.aparadas >= f.meta) this.concluirFase();
+      else this.fimDeJogo(`O tempo acabou e faltou aparar ${f.meta - this.aparadas} pipa(s).`);
+    }
+  },
+  colisoes() {
+    const p = this.pipa, linhaPts = p.pontosLinha();
+    if (p.invencivel <= 0) {
+      const nomes = { torre: "Enroscou no fio!", urubu: "Urubu!", cerol: "Cortaram sua pipa!" };
+      for (const o of this.obstaculos) {
+        if (o.colideComPipa(p)) { this.perderPipa(nomes[o.tipo]); break; }
+        if (o.tipo === "cerol" && o.cortaLinha(linhaPts)) { this.perderPipa("Cortaram sua linha!"); break; }
+      }
+    }
+    for (const c of this.coletaveis) {
+      if (!c.vivo) continue;
+      if (c.tipo === "carretel") {
+        if (c.tocouPipa(p)) {
+          c.vivo = false; this.vidas = Math.min(VIDAS_MAX, this.vidas + 1);
+          this.textos.push(new TextoFlutuante(c.x, c.y, "+1 pipa", VERDE)); Audio.tocar("carretel");
+        }
+      } else if (c.tocouPipa(p)) this.aparar(c, PONTOS_APARAR_PIPA, "Aparou!");
+      else if (c.tocouLinha(linhaPts)) this.aparar(c, PONTOS_APARAR_LINHA, "Na linha!");
+    }
+  },
+  aparar(v, pts, texto) {
+    v.vivo = false; this.aparadas++; this.pontos += pts;
+    this.textos.push(new TextoFlutuante(v.x, v.y, `${texto} +${pts}`, AMARELO));
+    for (let i = 0; i < 12; i++) this.particulas.push(new Particula(v.x, v.y, v.cor1));
+    Audio.tocar("aparar");
+  },
+  perderPipa(motivo) {
+    this.vidas--; this.pipa.invencivel = INVENCIVEL_SEG;
+    this.textos.push(new TextoFlutuante(this.pipa.x, this.pipa.y - 20, motivo, VERMELHO));
+    for (let i = 0; i < 20; i++) this.particulas.push(new Particula(this.pipa.x, this.pipa.y, this.pipa.cor1));
+    Audio.tocar("perdeu");
+  },
+
+  // --------------------------------------------------------------- desenho
+  desenhar() {
+    if (["menu", "como_jogar", "ranking"].includes(this.estado)) {
+      this.cenario.desenharFundo(); this.cenario.desenharFrente(this.tempo);
+      ({ menu: () => this.desenharMenu(), como_jogar: () => this.desenharComoJogar(), ranking: () => this.desenharRanking() })[this.estado]();
+      return;
+    }
+    this.desenharPartida();
+    const f = FASES[this.indice];
+    if (this.estado === "historia") this.desenharHistoria();
+    else if (this.estado === "pausa") this.caixa("PAUSA", ["P ou ESC: continuar", "Q: voltar ao menu"]);
+    else if (this.estado === "fase_ok")
+      this.caixa("FASE CONCLUÍDA!", [f.nome, `Pipas aparadas: ${this.aparadas} (meta ${f.meta})`, `Bônus: +${this.bonus}`,
+        `Pontuação: ${Math.floor(this.pontos)}`, "Você ganhou uma pipa extra.", "ENTER (ou toque) para continuar"], AMARELO);
+    else if (this.estado === "game_over") {
+      const l = [this.mensagemFim, `Pontuação: ${Math.floor(this.pontos)}`];
+      if (this.posicao) l.push(`Entrou no ranking em ${this.posicao}º lugar!`);
+      l.push("ENTER (ou toque): tentar a fase de novo", "ESC: menu");
+      this.caixa("FIM DE JOGO", l, VERMELHO);
+    } else if (this.estado === "vitoria") {
+      const l = ["Tico é o campeão do Festival de Pipas!", `Pontuação final: ${Math.floor(this.pontos)}`];
+      if (this.posicao) l.push(`Entrou no ranking em ${this.posicao}º lugar!`);
+      l.push("ENTER (ou toque): voltar ao menu");
+      this.caixa("VOCÊ VENCEU!", l, AMARELO);
+    }
+  },
+  desenharPartida() {
+    this.cenario.desenharFundo();
+    for (const o of this.obstaculos) o.desenhar(this.tempo);
+    for (const c of this.coletaveis) c.desenhar(this.tempo);
+    this.pipa.desenhar(this.tempo);
+    for (const p of this.particulas) p.desenhar();
+    this.cenario.desenharFrente(this.tempo);
+    for (const t of this.textos) escrever(t.texto, 28, t.cor, t.x, t.y);
+    if (this.estado !== "historia") this.desenharHud();
+  },
+  desenharHud() {
+    const f = FASES[this.indice];
+    ctx.fillStyle = "rgba(0,0,0,0.43)"; ctx.fillRect(0, 0, LARGURA, 40);
+    escrever(`Pontos: ${Math.floor(this.pontos)}`, 30, BRANCO, 12, 10, "left");
+    const seg = Math.ceil(this.restante);
+    escrever(`${Math.floor(seg / 60)}:${String(seg % 60).padStart(2, "0")}`, 34,
+             this.restante < 10 ? VERMELHO : BRANCO, LARGURA / 2, 20);
+    escrever(`Aparadas: ${this.aparadas}/${f.meta}`, 30, this.aparadas >= f.meta ? VERDE : BRANCO, LARGURA / 2 + 70, 10, "left");
+    for (let i = 0; i < this.vidas; i++) desenharPipa(LARGURA - 24 - i * 26, 20, this.pipa.cor1, this.pipa.cor2, 0, 0.6);
+    escrever(`Fase ${this.indice + 1}: ${f.nome}`, 22, BRANCO, 190, 13, "left");
+    const x = LARGURA - 16, topo = LIMITE_TOPO + 20, base = LIMITE_CHAO;
+    linha(BRANCO, [x, topo], [x, base], 3);
+    circulo(AMARELO, x, base - (base - topo) * this.pipa.alturaNormalizada(), 6);
+    escrever("alto", 18, BRANCO, x - 4, topo - 10);
+    if (this.rajadaTempo > 0) escrever(`vento ${this.rajadaDir > 0 ? ">>>" : "<<<"}`, 30, [200, 230, 255], LARGURA / 2, 62);
+    if (this.avisoTempo > 0) escrever(this.aviso, 54, AMARELO, LARGURA / 2, ALTURA / 2 - 80);
+  },
+  escurecer(a = 150) { ctx.fillStyle = `rgba(0,0,0,${a / 255})`; ctx.fillRect(0, 0, LARGURA, ALTURA); },
+  caixa(titulo, linhasTexto, cor = BRANCO) {
+    this.escurecer();
+    escrever(titulo, 64, cor, LARGURA / 2, 150);
+    linhasTexto.forEach((l, i) => escrever(l, 32, BRANCO, LARGURA / 2, 220 + i * 38));
+  },
+  desenharMenu() {
+    const x = 560 + Math.sin(this.tempo * 0.8) * 120, y = 170 + Math.sin(this.tempo * 1.3) * 40;
+    desenharPipa(x, y, this.pipa.cor1, this.pipa.cor2, Math.sin(this.tempo * 2) * 15, 1.6);
+    escrever("PIPA NO CÉU", 96, AMARELO, LARGURA / 2, 110);
+    escrever("Apare as pipas, fuja do cerol, ganhe o Festival", 30, BRANCO, LARGURA / 2, 170);
+    OPCOES_MENU.forEach((o, i) => {
+      const sel = i === this.opcao;
+      escrever(sel ? `> ${o} <` : o, sel ? 46 : 38, sel ? LARANJA : BRANCO, LARGURA / 2 + 60, 260 + i * 52);
+    });
+    escrever("Setas e ENTER, ou clique/toque na opção. M liga/desliga o som", 22, BRANCO, LARGURA / 2 + 60, ALTURA - 20);
+  },
+  desenharComoJogar() {
+    this.escurecer(170);
+    escrever("COMO JOGAR", 64, AMARELO, LARGURA / 2, 60);
+    COMO_JOGAR.forEach((l, i) => escrever(l, 27, BRANCO, 70, 120 + i * 42, "left"));
+    escrever("ENTER, ESC ou toque para voltar", 26, CINZA, LARGURA / 2, ALTURA - 30);
+  },
+  desenharRanking() {
+    this.escurecer(170);
+    escrever("RANKING", 64, AMARELO, LARGURA / 2, 70);
+    const lista = Ranking.carregar();
+    if (!lista.length) escrever("Ninguém jogou ainda. Seja o primeiro!", 32, BRANCO, LARGURA / 2, 220);
+    lista.forEach((it, i) => {
+      const sit = it.venceu ? "campeão" : `parou na fase ${it.fase}`;
+      escrever(`${i + 1}º   ${String(it.pontos).padStart(6)} pts   ${sit}   ${it.data}`, 32, BRANCO, LARGURA / 2, 150 + i * 50);
+    });
+    escrever("ENTER, ESC ou toque para voltar", 26, CINZA, LARGURA / 2, ALTURA - 30);
+  },
+  desenharHistoria() {
+    this.escurecer(185);
+    const ls = quebrarTexto(this.paginas[this.pagina], 36, LARGURA - 200);
+    const ini = ALTURA / 2 - ls.length * 22;
+    ls.forEach((l, i) => escrever(l, 36, l.startsWith("FASE") ? AMARELO : BRANCO, LARGURA / 2, ini + i * 44));
+    escrever(`ENTER ou toque para continuar (${this.pagina + 1}/${this.paginas.length})   ESC para pular`, 24, CINZA, LARGURA / 2, ALTURA - 40);
+  },
+};
+jogo.limpar();
+
+// =================================================================== eventos do navegador
+const TECLAS_JOGO = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " ", "Enter", "Escape"];
+window.addEventListener("keydown", e => {
+  Audio.iniciar();
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (TECLAS_JOGO.includes(e.key)) e.preventDefault();
+  jogo.teclas[k] = true;
+  if (!e.repeat) jogo.tecla(e.key.length === 1 ? (e.key === " " ? " " : e.key) : e.key);
+});
+window.addEventListener("keyup", e => { jogo.teclas[e.key.length === 1 ? e.key.toLowerCase() : e.key] = false; });
+window.addEventListener("blur", () => { jogo.teclas = {}; jogo.alvo = null; if (jogo.estado === "jogando") jogo.estado = "pausa"; });
+
+function pontoNoCanvas(e) {
+  const r = canvas.getBoundingClientRect();
+  return [(e.clientX - r.left) * LARGURA / r.width, (e.clientY - r.top) * ALTURA / r.height];
+}
+canvas.addEventListener("pointerdown", e => {
+  Audio.iniciar(); canvas.setPointerCapture(e.pointerId);
+  const [x, y] = pontoNoCanvas(e);
+  if (jogo.estado === "jogando") jogo.alvo = [x, y]; else jogo.clique(x, y);
+});
+canvas.addEventListener("pointermove", e => { if (jogo.alvo) jogo.alvo = pontoNoCanvas(e); });
+canvas.addEventListener("pointerup", () => { jogo.alvo = null; });
+canvas.addEventListener("pointercancel", () => { jogo.alvo = null; });
+
+let anterior = performance.now();
+function quadro(agora) {
+  const dt = Math.min((agora - anterior) / 1000, 1 / 20);
+  anterior = agora;
+  jogo.atualizar(dt);
+  jogo.desenhar();
+  requestAnimationFrame(quadro);
+}
+requestAnimationFrame(quadro);
+</script>
+</body>
+</html>
