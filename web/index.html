@@ -444,7 +444,41 @@ const Audio = {
   ligado: true, ctx: null,
   iniciar() {
     if (this.ctx) { if (this.ctx.state === "suspended") this.ctx.resume(); return; }
-    try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { this.ctx = null; }
+    try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { this.ctx = null; return; }
+    this.iniciarMusica();
+  },
+  // ---- música de fundo: a mesma melodia original da versão em Python (8 s em loop)
+  MELODIA: [72, 74, 76, 79, 76, 74, 72, 74, 76, 79, 81, 79, 76, 74, 76, 0,
+            72, 74, 76, 79, 81, 79, 76, 74, 72, 74, 72, 67, 69, 71, 72, 0],
+  BAIXO: [48, 55, 48, 55, 41, 48, 41, 48, 43, 50, 43, 50, 48, 55, 48, 43],
+  iniciarMusica() {
+    const a = this.ctx;
+    this.volumeMusica = a.createGain();
+    this.volumeMusica.gain.value = this.ligado ? 0.09 : 0;
+    this.volumeMusica.connect(a.destination);
+    this.proximaColcheia = 0; this.tempoProxima = a.currentTime + 0.1;
+    const col = 0.25;
+    const nota = (midi, t, dur, vol, tipo) => {
+      if (!midi) return;
+      const o = a.createOscillator(), g = a.createGain();
+      o.type = tipo; o.frequency.value = 440 * Math.pow(2, (midi - 69) / 12);
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g).connect(this.volumeMusica); o.start(t); o.stop(t + dur + 0.02);
+    };
+    // agenda as notas um pouco à frente do tempo atual (evita atrasos)
+    this.timerMusica = setInterval(() => {
+      while (this.tempoProxima < a.currentTime + 0.4) {
+        const k = this.proximaColcheia % this.MELODIA.length;
+        nota(this.MELODIA[k], this.tempoProxima, col * 0.95, 0.8, "triangle");
+        if (k % 2 === 0) nota(this.BAIXO[k / 2], this.tempoProxima, col * 1.9, 1.0, "sine");
+        this.proximaColcheia++; this.tempoProxima += col;
+      }
+    }, 100);
+  },
+  alternar() {
+    this.ligado = !this.ligado;
+    if (this.volumeMusica) this.volumeMusica.gain.value = this.ligado ? 0.09 : 0;
   },
   tons(freqs, dur, tipo = "sine") {
     const a = this.ctx; let t = a.currentTime;
@@ -547,7 +581,7 @@ const jogo = {
   // --------------------------------------------------------------- entrada
   tecla(k) {
     const conf = k === "Enter" || k === " ";
-    if (k === "m" || k === "M") { Audio.ligado = !Audio.ligado; return; }
+    if (k === "m" || k === "M") { Audio.alternar(); return; }
     switch (this.estado) {
       case "menu":
         if (k === "ArrowUp" || k === "w") { this.opcao = (this.opcao + OPCOES_MENU.length - 1) % OPCOES_MENU.length; Audio.tocar("menu"); }

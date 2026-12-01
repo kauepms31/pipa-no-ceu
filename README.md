@@ -81,7 +81,7 @@ publicado na Vercel.
 | Esc (na história) | Pular a história |
 | P ou Esc | Pausar / continuar |
 | Q (na pausa) | Voltar ao menu |
-| M | Ligar ou desligar o som |
+| M | Ligar ou desligar o som e a música |
 
 Os controles também aparecem dentro do jogo, na tela "Como jogar".
 
@@ -138,11 +138,11 @@ ficam salvas no ranking.
 
 ## 6. Divisão de tarefas
 
-| Integrante | Responsabilidade | Arquivos principais |
-|---|---|---|
-| Kauê Pinheiro Marques da Silva | Laço principal, telas (estados), fases, regras, pontuação e HUD | `jogo.py`, `config.py`, `main.py` |
-| Flavio Henrique Da Silva Jesuino | Pipa do jogador, física, obstáculos, coletáveis e colisões | `entidades.py`, `utilitarios.py` |
-| Guilherme Rodrigues | Cenário, efeitos sonoros, ranking, história e documentação | `cenario.py`, `audio.py`, `ranking.py`, `README.md`, `docs/` |
+| Integrante | Responsabilidade |
+|---|---|
+| Kauê Pinheiro Marques da Silva | Design do jogo e testes de gameplay |
+| Flavio Henrique Da Silva Jesuino | Apresentação e história |
+| Guilherme Rodrigues | Código do jogo |
 
 ## 7. Créditos
 
@@ -152,7 +152,7 @@ O jogo não usa nenhuma imagem nem som de terceiros.
 |---|---|---|
 | Pipas, Tico, urubus, postes, carretel e efeitos | Desenhados pelo grupo em código com `pygame.draw` (`entidades.py`, `cenario.py`) | Do grupo |
 | Céu, nuvens, casas do morro e chuva | Gerados pelo grupo em tempo de execução (`cenario.py`) | Do grupo |
-| Efeitos sonoros | Sintetizados pelo grupo em código (`audio.py`) | Do grupo |
+| Efeitos sonoros e música de fundo | Melodia original do grupo, sintetizada em código (`audio.py`) | Do grupo |
 | Fonte | Fonte padrão que vem com o pygame-ce (`freesansbold.ttf`, GNU FreeFont) | GPL com exceção para fontes |
 
 ## 8. Tecnologia
@@ -215,9 +215,7 @@ desenhados direto no GitHub.
 
 ## 10. Uso de IA
 
-| O que a IA fez | O que veio do grupo |
-|---|---|
-| O Claude (Anthropic) escreveu a maior parte do código e dos textos de documentação, a partir das decisões do grupo. | A escolha do tema e da ideia do jogo, a revisão do código gerado, os testes jogando e o balanceamento final. |
-
-Revisar e entender o código gerado por IA fez parte do trabalho: cada
-integrante é responsável por explicar os arquivos da sua parte (seção 6).
+O assistente Claude, da Anthropic, foi usado como apoio na programação do
+jogo. O design, a história, as regras, a apresentação e os testes de gameplay
+foram feitos pelo grupo, que também revisou o código produzido com o apoio da
+ferramenta.

@@ -4,3 +4,4 @@ venv/
 .venv/
 build/
 ranking.json
+*.docx
