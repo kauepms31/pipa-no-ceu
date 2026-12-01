@@ -443,7 +443,7 @@ class Cenario {
 const Audio = {
   ligado: true, ctx: null,
   iniciar() {
-    if (this.ctx) { if (this.ctx.state === "suspended") this.ctx.resume(); return; }
+    if (this.ctx) { if (this.ctx.state !== "running") this.ctx.resume(); return; }
     try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { this.ctx = null; return; }
     this.iniciarMusica();
   },
@@ -767,6 +767,12 @@ const jogo = {
     escrever(titulo, 64, cor, LARGURA / 2, 150);
     linhasTexto.forEach((l, i) => escrever(l, 32, BRANCO, LARGURA / 2, 220 + i * 38));
   },
+  avisoSom() {
+    const tocando = Audio.ctx && Audio.ctx.state === "running";
+    if (tocando || !Audio.ligado) return;
+    ctx.fillStyle = "rgba(20,33,61,0.85)"; ctx.fillRect(LARGURA / 2 - 230, ALTURA - 92, 460, 44);
+    escrever("Clique na tela para ligar o som", 28, AMARELO, LARGURA / 2, ALTURA - 70);
+  },
   desenharMenu() {
     const x = 560 + Math.sin(this.tempo * 0.8) * 120, y = 170 + Math.sin(this.tempo * 1.3) * 40;
     desenharPipa(x, y, this.pipa.cor1, this.pipa.cor2, Math.sin(this.tempo * 2) * 15, 1.6);
@@ -814,6 +820,9 @@ window.addEventListener("keydown", e => {
   jogo.teclas[k] = true;
   if (!e.repeat) jogo.tecla(e.key.length === 1 ? (e.key === " " ? " " : e.key) : e.key);
 });
+// qualquer clique ou toque na página (inclusive fora do jogo) libera o som
+["pointerdown", "touchstart", "mousedown"].forEach(ev => window.addEventListener(ev, () => Audio.iniciar(), { passive: true }));
+document.addEventListener("visibilitychange", () => { if (!document.hidden && Audio.ctx) Audio.ctx.resume(); });
 window.addEventListener("keyup", e => { jogo.teclas[e.key.length === 1 ? e.key.toLowerCase() : e.key] = false; });
 window.addEventListener("blur", () => { jogo.teclas = {}; jogo.alvo = null; if (jogo.estado === "jogando") jogo.estado = "pausa"; });
 
@@ -836,6 +845,7 @@ function quadro(agora) {
   anterior = agora;
   jogo.atualizar(dt);
   jogo.desenhar();
+  if (jogo.estado === "menu" || jogo.estado === "historia") jogo.avisoSom();
   requestAnimationFrame(quadro);
 }
 requestAnimationFrame(quadro);
